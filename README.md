@@ -186,10 +186,13 @@ _max_: Maximum number of requests that will be allowed for a `bucket` in one `in
 _keys_: This section defines the dynamic bucket name generated for each request. Currently supported matchers include `headers` and `ip`.
 All keys defined are concatenated to create the full bucket name.
 
-  _headers_: Use concatenated header values from requests in the `bucket` name.
+  _headers_: Use an HMAC-SHA256 of concatenated header values from requests in the `bucket` name.
+  `encrypt` is required and is the HMAC key. Header values such as `Authorization` often carry
+  credentials, and bucket names are readable by anyone with access to the storage backend, so keep
+  `encrypt` secret.
 ```yaml
 headers:
-  encrypt: "SALT_TO_ENCRYPT_VALUE"  # optional
+  encrypt: "SECRET_HMAC_KEY"  # required
   names:
     - HEADER_NAME_1
     - HEADER_NAME_2

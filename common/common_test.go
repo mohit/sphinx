@@ -8,8 +8,15 @@ import (
 func TestHashNoSalt(t *testing.T) {
 	msg := "trolling"
 	salt := ""
-	if msg != Hash(msg, salt) {
-		t.Fatal("Messages don't match")
+	hashed := Hash(msg, salt)
+	if hashed == msg {
+		t.Fatal("Hash returned its input unchanged")
+	}
+	if hashed != Hash(msg, salt) {
+		t.Fatal("Hash with no salt is not stable within a process")
+	}
+	if hashed == Hash("other", salt) {
+		t.Fatal("different messages hashed to the same value")
 	}
 }
 

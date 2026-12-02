@@ -2,6 +2,7 @@ package common
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
@@ -42,12 +43,23 @@ func HTTPToSphinxRequest(r *http.Request) Request {
 	}
 }
 
-// Hash hashes a string based on the given salt
-func Hash(str, salt string) string {
-	if salt == "" {
-		return str
+var processSalt = func() []byte {
+	salt := make([]byte, sha256.Size)
+	if _, err := rand.Read(salt); err != nil {
+		panic(err)
 	}
-	hash := hmac.New(sha256.New, []byte(salt))
+	return salt
+}()
+
+// Hash returns an HMAC-SHA256 of str keyed with salt. The input is never
+// returned as-is: an empty salt falls back to a random key generated when the
+// process starts, so those hashes are not stable across processes.
+func Hash(str, salt string) string {
+	key := []byte(salt)
+	if salt == "" {
+		key = processSalt
+	}
+	hash := hmac.New(sha256.New, key)
 	hash.Write([]byte(str))
 	return base64.StdEncoding.EncodeToString(hash.Sum(nil))
 }
