@@ -94,6 +94,7 @@ func (d *daemon) LoadConfig(newConfig config.Config) error {
 			// explicitly disable User-Agent so it's not set to default value
 			req.Header.Set("User-Agent", "")
 		}
+		stripClientForwardingHeaders(req.Header)
 	}
 
 	proxy := &httputil.ReverseProxy{Director: director}
@@ -159,6 +160,24 @@ func New(config config.Config) (Daemon, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+var clientForwardingHeaders = []string{"x-forwarded-for", "x-real-ip", "forwarded"}
+
+// stripClientForwardingHeaders removes client-supplied forwarding headers so
+// that httputil.ReverseProxy sets X-Forwarded-For to the immediate peer only.
+// Names are compared with underscores treated as hyphens because CGI-style
+// upstreams map both spellings to the same variable.
+func stripClientForwardingHeaders(h http.Header) {
+	for name := range h {
+		normalized := strings.ReplaceAll(name, "_", "-")
+		for _, forwarding := range clientForwardingHeaders {
+			if strings.EqualFold(normalized, forwarding) {
+				delete(h, name)
+				break
+			}
+		}
+	}
 }
 
 func singleJoiningSlash(a, b string) string {
