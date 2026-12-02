@@ -1,6 +1,8 @@
 package limitkeys
 
 import (
+	"net"
+
 	"github.com/Clever/sphinx/common"
 )
 
@@ -16,7 +18,12 @@ func (ilk ipLimitKey) Key(request common.Request) (string, error) {
 		return "", EmptyKeyError{ilk, "No remoteaddr key in request"}
 	}
 
-	return "ip:" + request["remoteaddr"].(string), nil
+	// http.Request.RemoteAddr is host:port, and every connection has its own port.
+	addr := request["remoteaddr"].(string)
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		addr = host
+	}
+	return "ip:" + addr, nil
 }
 
 // NewIPLimitKeys creates a slice of ipLimitKeys that returns a key based on request remoteaddr

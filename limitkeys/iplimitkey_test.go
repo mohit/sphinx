@@ -14,6 +14,17 @@ func TestIPLimitKey(t *testing.T) {
 		t.Error("IPLimitKey did not match")
 	}
 
+	// the source port of the connection is not part of the key
+	for addr, expected := range map[string]string{
+		"127.0.0.1:56274": "ip:127.0.0.1",
+		"127.0.0.1:1":     "ip:127.0.0.1",
+		"[::1]:56274":     "ip:::1",
+	} {
+		key, err := limitkey.Key(map[string]interface{}{"remoteaddr": addr})
+		if err != nil || key != expected {
+			t.Errorf("%s: key %q, err %v, want %q", addr, key, err, expected)
+		}
+	}
 }
 
 // returns correct error when remoteaddr is not set
