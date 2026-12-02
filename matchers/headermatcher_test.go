@@ -125,6 +125,70 @@ headers:
 	}
 }
 
+func TestAuthSchemeCaseAndSpacing(t *testing.T) {
+	for _, pattern := range []string{"Bearer.*", "^Bearer [^ ]+$", "bearer", "^BEARER", "Basic.*|Bearer.*"} {
+		headermatcher, err := getHeaderMatcher([]byte(fmt.Sprintf(`
+headers:
+  match_any:
+    - name: "Authorization"
+      match: %q
+`, pattern)))
+		if err != nil {
+			t.Fatalf("Failed to create HeaderMatcher: %s", err)
+		}
+		for _, value := range []string{"Bearer 12345", "bearer 12345", "BEARER 12345", "bEaReR\t 12345", "Bearer\u00a012345"} {
+			if !headermatcher.Match(getRequest(map[string][]string{"Authorization": []string{value}})) {
+				t.Errorf("pattern %q should match %q", pattern, value)
+			}
+		}
+		if headermatcher.Match(getRequest(map[string][]string{"Authorization": []string{"Token 12345"}})) {
+			t.Errorf("pattern %q should not match another scheme", pattern)
+		}
+	}
+
+	// other headers are matched as sent
+	headermatcher, err := getHeaderMatcher([]byte(`
+headers:
+  match_any:
+    - name: "X-Client"
+      match: "^Bearer"
+`))
+	if err != nil {
+		t.Fatalf("Failed to create HeaderMatcher: %s", err)
+	}
+	if headermatcher.Match(getRequest(map[string][]string{"X-Client": []string{"bearer 12345"}})) {
+		t.Error("non-credentials header should be matched case-sensitively")
+	}
+}
+
+func TestExcludeNeedsEveryValue(t *testing.T) {
+	headermatcher, err := getHeaderMatcher([]byte(`
+headers:
+  match_any:
+    - name: "Authorization"
+      match: "^Basic "
+`))
+	if err != nil {
+		t.Fatalf("Failed to create HeaderMatcher: %s", err)
+	}
+
+	single := getRequest(map[string][]string{"Authorization": []string{"basic 12345"}})
+	if !Excludes(headermatcher, single) {
+		t.Error("single matching value should be excluded")
+	}
+	repeated := getRequest(map[string][]string{"Authorization": []string{"Bearer 12345", "Basic 12345"}})
+	if !headermatcher.Match(repeated) {
+		t.Error("Match should be true when any value matches")
+	}
+	if Excludes(headermatcher, repeated) {
+		t.Error("request with a value outside the exclude should not be excluded")
+	}
+	both := getRequest(map[string][]string{"Authorization": []string{"Basic 12345", "Basic 67890"}})
+	if !Excludes(headermatcher, both) {
+		t.Error("request whose values all match should be excluded")
+	}
+}
+
 func TestHeaderPresence(t *testing.T) {
 	config := []byte(`
 headers:

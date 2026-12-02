@@ -44,6 +44,22 @@ to create a key.
 func (eke EmptyKeyError) Error() string
 ```
 
+#### type InvalidKeyError
+
+```go
+type InvalidKeyError struct {
+}
+```
+
+An InvalidKeyError signifies that the request carries the information for a key
+in a form that does not identify one caller, so the request must be refused.
+
+#### func (InvalidKeyError) Error
+
+```go
+func (ike InvalidKeyError) Error() string
+```
+
 #### type LimitKey
 
 ```go

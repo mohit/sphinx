@@ -13,6 +13,7 @@ import (
 	"github.com/Clever/leakybucket"
 	"github.com/Clever/sphinx/common"
 	"github.com/Clever/sphinx/limit"
+	"github.com/Clever/sphinx/limitkeys"
 	"github.com/Clever/sphinx/ratelimiter"
 	"github.com/stretchr/testify/mock"
 )
@@ -231,6 +232,42 @@ func TestHandleWhenErrWithoutStatus(t *testing.T) {
 		t.Fatalf("expected status %d, received %d", http.StatusInternalServerError, w.Code)
 	}
 	limitMock.AssertExpectations(t)
+}
+
+// A request whose limit key is invalid is refused, whatever allowOnError says
+func TestInvalidLimitKeyIsBadRequest(t *testing.T) {
+	keys, err := limitkeys.NewHeaderLimitKeys(map[string]interface{}{"names": []string{"Authorization"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, keyErr := keys[0].Key(common.Request{
+		"headers": http.Header{"Authorization": []string{"Bearer placeholder", "variant"}},
+	})
+	if _, ok := keyErr.(limitkeys.InvalidKeyError); !ok {
+		t.Fatalf("expected InvalidKeyError, got %v", keyErr)
+	}
+
+	for _, allowOnError := range []bool{false, true} {
+		limiter := constructHTTPRateLimiter()
+		limiter.allowOnError = allowOnError
+		w := httptest.NewRecorder()
+		r, err := http.NewRequest("GET", "http://google.com", strings.NewReader("thebody"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		limitMock := limiter.rateLimiter.(*MockRateLimiter).Mock
+		limitMock.On("Add", anyRequest).Return([]ratelimiter.Status{sphinxStatus}, keyErr).Once()
+		proxyMock := limiter.proxy.(*MockProxy).Mock
+
+		limiter.ServeHTTP(w, r)
+
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("allowOnError=%v: expected status %d, received %d", allowOnError, http.StatusBadRequest, w.Code)
+		}
+		proxyMock.AssertNotCalled(t, "ServeHTTP", mock.Anything, mock.Anything)
+		limitMock.AssertExpectations(t)
+	}
 }
 
 // Test cases when an error occurs and either value of allowOnError
