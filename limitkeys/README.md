@@ -18,8 +18,8 @@ request header
 ```go
 func NewIPLimitKeys(config interface{}) ([]LimitKey, error)
 ```
-NewIPLimitKeys creates a slice of ipLimitKeys that returns a key based on
-request remoteaddr
+NewIPLimitKeys creates a slice of ipLimitKeys that returns a key based on the
+peer IP address of the request's connection
 
 #### func  NewGlobalLimitKey
 
