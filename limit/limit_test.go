@@ -81,7 +81,7 @@ func TestLimitKeys(t *testing.T) {
 			"Authorization": []string{"Basic 12345"},
 		},
 	}
-	if lim.bucketName(request) != "test-limit-Authorization:Basic 12345" {
+	if lim.bucketName(request) != "10:test-limit-25:Authorization:Basic 12345--" {
 		t.Fatalf("Invalid bucketname for test-limit: %s", lim.bucketName(request))
 	}
 }
@@ -109,7 +109,7 @@ func TestCompoundLimitKeys(t *testing.T) {
 		},
 	}
 	if lim.bucketName(request) !=
-		"test-limit-Authorization:Basic 12345-X-Forwarded-For:192.0.0.1-ip:127.0.0.1" {
+		"10:test-limit-25:Authorization:Basic 12345-25:X-Forwarded-For:192.0.0.1-12:ip:127.0.0.1" {
 		t.Fatalf("Invalid compound bucketname for test-limit: %s",
 			lim.bucketName(request))
 	}
@@ -135,7 +135,7 @@ func TestLimitKeyWithEmptyHeaders(t *testing.T) {
 		"headers":    http.Header{},
 	}
 	if lim.bucketName(request) !=
-		"test-limit-ip:127.0.0.1" {
+		"10:test-limit-12:ip:127.0.0.1" {
 		t.Fatalf("Invalid bucketname with no headers for test-limit: %s",
 			lim.bucketName(request))
 	}
@@ -144,7 +144,7 @@ func TestLimitKeyWithEmptyHeaders(t *testing.T) {
 		"headers": http.Header{},
 	}
 	if lim.bucketName(request) !=
-		"test-limit-" {
+		"10:test-limit-" {
 		t.Fatalf("Invalid bucketname with no valid request data for test-limit: %s",
 			lim.bucketName(request))
 	}

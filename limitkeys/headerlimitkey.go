@@ -31,9 +31,17 @@ func (hlk headerLimitKey) Key(request common.Request) (string, error) {
 			fmt.Sprintf("Header %s not found in request", hlk.name)}
 	}
 
+	values := make([]string, len(headers[hlk.name]))
+	for i, value := range headers[hlk.name] {
+		values[i] = valueEscaper.Replace(value)
+	}
 	return fmt.Sprintf("%s:%s", hlk.name,
-		common.Hash(strings.Join(headers[hlk.name], ";"), hlk.salt)), nil
+		common.Hash(strings.Join(values, ";"), hlk.salt)), nil
 }
+
+// valueEscaper keeps the ";" join of repeated header values unambiguous, so
+// that one value containing ";" differs from several separate values.
+var valueEscaper = strings.NewReplacer(`\`, `\\`, `;`, `\;`)
 
 type headerConfig struct {
 	Names   []string
