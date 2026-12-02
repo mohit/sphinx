@@ -68,10 +68,16 @@ func (l limit) Add(request common.Request) (leakybucket.BucketState, error) {
 	return bucket.Add(1)
 }
 
+// bucketName must map distinct (limit, key values) tuples to distinct names.
+// Key values can be client controlled and contain any separator, so every part
+// is length prefixed, and a key missing from the request keeps its slot as an
+// empty "-" segment so that values cannot shift into another key's position.
 func (l limit) bucketName(request common.Request) string {
 
-	keyNames := []string{}
+	var name strings.Builder
+	writeLengthPrefixed(&name, l.Name())
 	for _, key := range l.keys {
+		name.WriteString("-")
 		keyString, err := key.Key(request)
 
 		if err != nil {
@@ -84,9 +90,13 @@ func (l limit) bucketName(request common.Request) string {
 			log.Printf("INFO: %s, %s", l.Name(), err.Error())
 			continue
 		}
-		keyNames = append(keyNames, keyString)
+		writeLengthPrefixed(&name, keyString)
 	}
-	return fmt.Sprintf("%s-%s", l.Name(), strings.Join(keyNames, "-"))
+	return name.String()
+}
+
+func writeLengthPrefixed(b *strings.Builder, s string) {
+	fmt.Fprintf(b, "%d:%s", len(s), s)
 }
 
 func (l limit) expiry() time.Duration {
