@@ -43,7 +43,20 @@ func setUpHealthCheckService(port string, endpoint string) {
 		rw.WriteHeader(http.StatusOK)
 		common.Log.Counter("Health-Check")
 	})
-	go http.ListenAndServe(":"+port, mux)
+	ln, err := listen(":"+port, false)
+	if err != nil {
+		log.Printf("Health-check failed to listen on %s: %s", port, err)
+		return
+	}
+	srv := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: headerTimeout,
+		ReadTimeout:       bodyProgressTimeout,
+		WriteTimeout:      responseTimeout,
+		IdleTimeout:       idleTimeout,
+		ConnState:         ln.connState,
+	}
+	go srv.Serve(ln)
 	log.Printf("Health-check listening on:%s%s", port, endpoint)
 }
 
@@ -53,7 +66,23 @@ func (d *daemon) Start() {
 	if d.healthCheck.Enabled {
 		setUpHealthCheckService(d.healthCheck.Port, d.healthCheck.Endpoint)
 	}
-	if err := graceful.RunWithErr(d.proxy.Listen, 30*time.Second, d); err != nil {
+	ln, err := listen(d.proxy.Listen, true)
+	if err != nil {
+		log.Fatal(err)
+	}
+	srv := &graceful.Server{
+		Timeout: 30 * time.Second,
+		Server: &http.Server{
+			Addr:              d.proxy.Listen,
+			Handler:           limitProxyIO(d),
+			ReadHeaderTimeout: headerTimeout,
+			IdleTimeout:       idleTimeout,
+			ConnContext:       saveConn,
+		},
+		ConnState: ln.connState,
+		Logger:    graceful.DefaultLogger(),
+	}
+	if err := srv.Serve(ln); err != nil {
 		log.Fatal(err)
 	}
 	return
