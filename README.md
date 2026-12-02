@@ -108,6 +108,7 @@ storage:
   type: redis       # must be one of {redis, dynamodb, memory}
   host: localhost   # redis hostname. required for redis
   port: 6379        # redis port.     required for redis
+  # password: ""    # redis AUTH password. optional for redis
   table: table      # table name.     required for dynamodb
   region: us-west-1 # table region.   required for dynamodb
 
