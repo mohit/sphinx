@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
+	"path"
 	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v1"
 )
@@ -40,6 +42,31 @@ func HTTPToSphinxRequest(r *http.Request) Request {
 		"remoteaddr": r.RemoteAddr,
 		"method":     r.Method,
 	}
+}
+
+// IsCleanPath reports whether p is already in the canonical form that
+// path.Clean produces, ignoring a single trailing slash, and has no dot
+// segment hidden behind a path parameter (such as "..;x"). Upstream servers
+// resolve dot segments and repeated slashes before routing, so a limit
+// evaluated on a path that is not clean may not apply to the route the
+// upstream serves.
+func IsCleanPath(p string) bool {
+	if p == "" {
+		return true
+	}
+	cleaned := path.Clean(p)
+	if cleaned != p && (cleaned == "/" || cleaned+"/" != p) {
+		return false
+	}
+	for _, segment := range strings.Split(p, "/") {
+		if i := strings.IndexByte(segment, ';'); i >= 0 {
+			segment = segment[:i]
+		}
+		if segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // Hash hashes a string based on the given salt
