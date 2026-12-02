@@ -34,6 +34,11 @@ type httpRateLimiter struct {
 func (hrl httpRateLimiter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	guid := r.Header.Get("X-Request-Id")
 	request := common.HTTPToSphinxRequest(r)
+	if !common.IsCleanPath(r.URL.Path) {
+		common.Log.InfoD("unclean-path", common.ConcatWithRequest(common.M{"guid": guid}, request))
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
 	matches, err := hrl.rateLimiter.Add(request)
 	if err == leakybucket.ErrorFull {
 		addRateLimitHeaders(w, matches)
