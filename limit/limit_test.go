@@ -64,8 +64,11 @@ limits:
 // assert that the right bucket keys are generated for requests
 func TestLimitKeys(t *testing.T) {
 	keys, err := resolveLimitKeys(map[string]interface{}{
-		"headers": map[string]interface{}{"names": []string{"Authorization", "X-Forwarded-For"}},
-		"ip":      []string{""},
+		"headers": map[string]interface{}{
+			"encrypt": "the_salt",
+			"names":   []string{"Authorization", "X-Forwarded-For"},
+		},
+		"ip": []string{""},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +84,7 @@ func TestLimitKeys(t *testing.T) {
 			"Authorization": []string{"Basic 12345"},
 		},
 	}
-	if lim.bucketName(request) != "test-limit-Authorization:Basic 12345" {
+	if lim.bucketName(request) != "test-limit-Authorization:"+common.Hash("Basic 12345", "the_salt") {
 		t.Fatalf("Invalid bucketname for test-limit: %s", lim.bucketName(request))
 	}
 }
@@ -89,8 +92,11 @@ func TestLimitKeys(t *testing.T) {
 // limit.bucketName creates compound keys from multiple limitkeys
 func TestCompoundLimitKeys(t *testing.T) {
 	keys, err := resolveLimitKeys(map[string]interface{}{
-		"headers": map[string]interface{}{"names": []string{"Authorization", "X-Forwarded-For"}},
-		"ip":      []string{""},
+		"headers": map[string]interface{}{
+			"encrypt": "the_salt",
+			"names":   []string{"Authorization", "X-Forwarded-For"},
+		},
+		"ip": []string{""},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +115,8 @@ func TestCompoundLimitKeys(t *testing.T) {
 		},
 	}
 	if lim.bucketName(request) !=
-		"test-limit-Authorization:Basic 12345-X-Forwarded-For:192.0.0.1-ip:127.0.0.1" {
+		"test-limit-Authorization:"+common.Hash("Basic 12345", "the_salt")+
+			"-X-Forwarded-For:"+common.Hash("192.0.0.1", "the_salt")+"-ip:127.0.0.1" {
 		t.Fatalf("Invalid compound bucketname for test-limit: %s",
 			lim.bucketName(request))
 	}

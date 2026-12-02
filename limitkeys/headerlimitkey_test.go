@@ -1,6 +1,7 @@
 package limitkeys
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Clever/sphinx/common"
@@ -19,8 +20,11 @@ func TestKeysWithHeaders(t *testing.T) {
 	request := getRequest(map[string][]string{
 		"Authorization": []string{"Bearer 12345"},
 	})
-	if key, err := limitkey.Key(request); err != nil || key != "Authorization:Bearer 12345" {
-		t.Error("HeaderKey did not match")
+	if key, err := limitkey.Key(request); err != nil {
+		t.Fatal(err)
+	} else if key != "Authorization:"+common.Hash("Bearer 12345", "") ||
+		strings.Contains(key, "12345") {
+		t.Errorf("HeaderKey did not match: %s", key)
 	}
 
 	// works with arrays in headers
@@ -34,7 +38,7 @@ func TestKeysWithHeaders(t *testing.T) {
 		"X-Forwarded-For": []string{"127.0.0.1", "172.0.0.1"},
 	})
 	if key, err := limitkey.Key(request); err != nil || key !=
-		"X-Forwarded-For:127.0.0.1;172.0.0.1" {
+		"X-Forwarded-For:"+common.Hash("127.0.0.1;172.0.0.1", "") {
 		t.Error("Header key for X-Forwarded-For did not match")
 	}
 }
@@ -50,7 +54,8 @@ func TestKeysWithHeadersSalt(t *testing.T) {
 	})
 	if key, err := limitkey.Key(request); err != nil {
 		t.Fatal(err)
-	} else if key == "Authorization:Bearer 12345" {
+	} else if key != "Authorization:"+common.Hash("Bearer 12345", "the_salt") ||
+		strings.Contains(key, "12345") {
 		t.Error("HeaderKey not encrypted")
 	}
 
@@ -59,13 +64,14 @@ func TestKeysWithHeadersSalt(t *testing.T) {
 	// i.e. Keys are created by concatenating the array elements
 	limitkey = headerLimitKey{
 		name: "X-Forwarded-For",
+		salt: "the_salt",
 	}
 
 	request = getRequest(map[string][]string{
 		"X-Forwarded-For": []string{"127.0.0.1", "172.0.0.1"},
 	})
 	if key, err := limitkey.Key(request); err != nil || key !=
-		"X-Forwarded-For:127.0.0.1;172.0.0.1" {
+		"X-Forwarded-For:"+common.Hash("127.0.0.1;172.0.0.1", "the_salt") {
 		t.Error("Header key for X-Forwarded-For did not match")
 	}
 }

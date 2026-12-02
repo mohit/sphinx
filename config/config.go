@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Clever/sphinx/common"
 	"gopkg.in/yaml.v1"
 )
 
@@ -123,6 +124,32 @@ func ValidateConfig(config Config) error {
 		// nothing to do here
 	}
 
+	for name, limit := range config.Limits {
+		if err := validateHeaderKeys(limit.Keys["headers"]); err != nil {
+			return fmt.Errorf("%s for limit: %s", err, name)
+		}
+	}
+
+	return nil
+}
+
+// Header values often carry credentials (Authorization, API keys), and bucket
+// names are readable by anyone with access to the storage backend, so header
+// keys must be hashed with an operator-supplied secret.
+func validateHeaderKeys(headers interface{}) error {
+	if headers == nil {
+		return nil
+	}
+	conf := struct {
+		Names   []string
+		Encrypt string
+	}{}
+	if err := common.ReMarshal(headers, &conf); err != nil {
+		return fmt.Errorf("invalid headers key: %s", err)
+	}
+	if len(conf.Names) > 0 && conf.Encrypt == "" {
+		return fmt.Errorf("headers key must set a secret encrypt value")
+	}
 	return nil
 }
 
