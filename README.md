@@ -195,7 +195,10 @@ headers:
     - HEADER_NAME_2
 ```
 
-  _ip_: Use the incoming `IP Address` from the incoming request in the bucket name.
+  _ip_: Use the peer `IP Address` of the incoming connection (without its port) in the bucket name.
+
+Client-supplied headers such as `X-Forwarded-For` cannot identify a caller: a client can send any value, and a new
+value on each request gets a new bucket. Only key on a header that the upstream API actually authenticates.
 
 _matches_: This section defines which requests this limit should be applied to. The request `MUST` match _all_ of the matchers defined in this
 block. Currently supported matchers are `headers` and `paths`.

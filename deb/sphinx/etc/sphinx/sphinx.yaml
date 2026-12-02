@@ -16,13 +16,10 @@ limits:
     interval: 15  # in seconds
     max: 100      # number of requests allowed in interval
     keys:
-      # buckets are keyed on concatnated values of these params
-      headers:
-        names:
-          - "Authorization" 
-          - "X-Forwarded-For"
-        encrypt: "sample_salt"
-      ip: ""      # ip keys require no configuration
+      # buckets are keyed on concatnated values of these params.
+      # Do not key on client-supplied headers such as X-Forwarded-For: a
+      # client can send a new value on every request to get a new bucket.
+      ip: ""      # peer IP of the connection; requires no configuration
     excludes:
       # excludes are evaluated before matches and requests that
       # match excludes are ignored
@@ -30,12 +27,7 @@ limits:
         match_any:
           - "/static/.*"
     matches:
-      # both headers and paths matches should be true for limit to apply
-      headers:
-        match_any:
-          - name: "Authorization"
-            match: "Bearer.*"
-          - name: "X-Forwarded-For"
+      # applies to every request on these paths, whatever headers it sends
       paths:
         match_any:
           - "/special/resources/.*"
