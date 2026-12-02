@@ -38,6 +38,20 @@ type Matcher interface {
 	Match(common.Request) bool
 }
 
+type excluder interface {
+	Exclude(common.Request) bool
+}
+
+// Excludes reports whether matcher, used as an exclude, removes request from a limit.
+// Matchers that only exclude a request when nothing in it escapes the match
+// implement Exclude; for the rest it is the same as Match.
+func Excludes(matcher Matcher, request common.Request) bool {
+	if e, ok := matcher.(excluder); ok {
+		return e.Exclude(request)
+	}
+	return matcher.Match(request)
+}
+
 // A MatcherFactory creates a Matcher based on a config.
 type MatcherFactory interface {
 	Type() string

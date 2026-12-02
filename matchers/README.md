@@ -26,6 +26,15 @@ type MatcherFactory interface {
 
 A MatcherFactory creates a Matcher based on a config.
 
+#### func  Excludes
+
+```go
+func Excludes(matcher Matcher, request common.Request) bool
+```
+Excludes reports whether matcher, used as an exclude, removes request from a
+limit. Matchers that only exclude a request when nothing in it escapes the match
+implement Exclude; for the rest it is the same as Match.
+
 #### func  MatcherFactoryFinder
 
 ```go

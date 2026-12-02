@@ -42,7 +42,7 @@ func (l limit) Match(request common.Request) bool {
 
 	// Request does NOT apply if any matcher in Excludes returns true
 	for _, matcher := range l.matcher.Excludes {
-		if matcher.Match(request) {
+		if matchers.Excludes(matcher, request) {
 			return false
 		}
 	}
@@ -59,8 +59,11 @@ func (l limit) Match(request common.Request) bool {
 
 func (l limit) Add(request common.Request) (leakybucket.BucketState, error) {
 
-	bucket, err := l.storage.Create(l.bucketName(request),
-		l.max, l.expiry())
+	name, err := l.bucketName(request)
+	if err != nil {
+		return leakybucket.BucketState{}, err
+	}
+	bucket, err := l.storage.Create(name, l.max, l.expiry())
 	if err != nil {
 		return leakybucket.BucketState{}, err
 	}
@@ -68,7 +71,7 @@ func (l limit) Add(request common.Request) (leakybucket.BucketState, error) {
 	return bucket.Add(1)
 }
 
-func (l limit) bucketName(request common.Request) string {
+func (l limit) bucketName(request common.Request) (string, error) {
 
 	keyNames := []string{}
 	for _, key := range l.keys {
@@ -76,8 +79,9 @@ func (l limit) bucketName(request common.Request) string {
 
 		if err != nil {
 			if _, ok := err.(limitkeys.EmptyKeyError); !ok {
-				log.Printf("ERROR: Unhandled error while evaluating %s for limit %s. Error: %s",
+				log.Printf("ERROR: error while evaluating %s for limit %s. Error: %s",
 					key.Type(), l.Name(), err.Error())
+				return "", err
 			}
 			// EmptyKeyError is expected for certain requests that do not
 			// contain all headerkeys defined in the configuration.
@@ -86,7 +90,7 @@ func (l limit) bucketName(request common.Request) string {
 		}
 		keyNames = append(keyNames, keyString)
 	}
-	return fmt.Sprintf("%s-%s", l.Name(), strings.Join(keyNames, "-"))
+	return fmt.Sprintf("%s-%s", l.Name(), strings.Join(keyNames, "-")), nil
 }
 
 func (l limit) expiry() time.Duration {

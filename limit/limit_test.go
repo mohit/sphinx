@@ -2,6 +2,7 @@ package limit
 
 import (
 	"bytes"
+	"fmt"
 	"io/ioutil"
 	"net/http"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/Clever/leakybucket/memory"
 	"github.com/Clever/sphinx/common"
 	"github.com/Clever/sphinx/config"
+	"github.com/Clever/sphinx/limitkeys"
 	"github.com/Clever/sphinx/matchers"
 )
 
@@ -19,6 +21,15 @@ type Storage struct{}
 
 func (s Storage) Create(name string, capacity uint, rate time.Duration) (leakybucket.Bucket, error) {
 	return nil, nil
+}
+
+func mustBucketName(t *testing.T, l limit, request common.Request) string {
+	t.Helper()
+	name, err := l.bucketName(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return name
 }
 
 // test that matcher errors are bubbled up
@@ -81,8 +92,8 @@ func TestLimitKeys(t *testing.T) {
 			"Authorization": []string{"Basic 12345"},
 		},
 	}
-	if lim.bucketName(request) != "test-limit-Authorization:Basic 12345" {
-		t.Fatalf("Invalid bucketname for test-limit: %s", lim.bucketName(request))
+	if mustBucketName(t, lim, request) != "test-limit-Authorization:basic 12345" {
+		t.Fatalf("Invalid bucketname for test-limit: %s", mustBucketName(t, lim, request))
 	}
 }
 
@@ -108,10 +119,10 @@ func TestCompoundLimitKeys(t *testing.T) {
 			"X-Forwarded-For": []string{"192.0.0.1"},
 		},
 	}
-	if lim.bucketName(request) !=
-		"test-limit-Authorization:Basic 12345-X-Forwarded-For:192.0.0.1-ip:127.0.0.1" {
+	if mustBucketName(t, lim, request) !=
+		"test-limit-Authorization:basic 12345-X-Forwarded-For:192.0.0.1-ip:127.0.0.1" {
 		t.Fatalf("Invalid compound bucketname for test-limit: %s",
-			lim.bucketName(request))
+			mustBucketName(t, lim, request))
 	}
 }
 
@@ -134,19 +145,19 @@ func TestLimitKeyWithEmptyHeaders(t *testing.T) {
 		"remoteaddr": "127.0.0.1",
 		"headers":    http.Header{},
 	}
-	if lim.bucketName(request) !=
+	if mustBucketName(t, lim, request) !=
 		"test-limit-ip:127.0.0.1" {
 		t.Fatalf("Invalid bucketname with no headers for test-limit: %s",
-			lim.bucketName(request))
+			mustBucketName(t, lim, request))
 	}
 	request = common.Request{
 		"path":    "/resources/123",
 		"headers": http.Header{},
 	}
-	if lim.bucketName(request) !=
+	if mustBucketName(t, lim, request) !=
 		"test-limit-" {
 		t.Fatalf("Invalid bucketname with no valid request data for test-limit: %s",
-			lim.bucketName(request))
+			mustBucketName(t, lim, request))
 	}
 }
 
@@ -181,9 +192,9 @@ func TestLimitKeyForConsistentNamingHeaders(t *testing.T) {
 		"remoteaddr": "127.0.0.1",
 	}
 
-	if lim.bucketName(requestOne) != lim.bucketName(requestTwo) {
+	if mustBucketName(t, lim, requestOne) != mustBucketName(t, lim, requestTwo) {
 		t.Fatalf("bucketNames do not match with different header order. One: %s.Two: %s",
-			lim.bucketName(requestOne), lim.bucketName(requestTwo))
+			mustBucketName(t, lim, requestOne), mustBucketName(t, lim, requestTwo))
 	}
 
 }
@@ -223,9 +234,9 @@ func TestLimitKeyForConsistentNamingConfig(t *testing.T) {
 		},
 	}
 
-	if limOne.bucketName(request) != limTwo.bucketName(request) {
+	if mustBucketName(t, limOne, request) != mustBucketName(t, limTwo, request) {
 		t.Fatalf("bucketNames do not match with different HeaderMatcher config orderging."+
-			"One: %s. Two: %s", limOne.bucketName(request), limTwo.bucketName(request))
+			"One: %s. Two: %s", mustBucketName(t, limOne, request), mustBucketName(t, limTwo, request))
 	}
 }
 
@@ -347,6 +358,70 @@ func TestLimitAdd(t *testing.T) {
 	if bucketStatus.Remaining != 2 {
 		t.Errorf("Expected remaining %d, found: %d",
 			2, bucketStatus.Remaining)
+	}
+}
+
+// A repeated key header is refused before any bucket is touched
+func TestLimitAddRepeatedKeyHeader(t *testing.T) {
+	lim, err := New("test-limit", config.Limit{
+		Interval: 100,
+		Max:      1,
+		Keys: map[string]interface{}{
+			"headers": map[string]interface{}{"encrypt": "placeholder-salt", "names": []string{"Authorization"}},
+		},
+	}, memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < 3; i++ {
+		request := common.Request{"headers": http.Header{
+			"Authorization": []string{"Bearer placeholder", fmt.Sprintf("variant-%d", i)},
+		}}
+		if _, err := lim.Add(request); err == nil {
+			t.Fatal("expected an error for a repeated key header")
+		} else if _, ok := err.(limitkeys.InvalidKeyError); !ok {
+			t.Fatalf("expected InvalidKeyError, got %v", err)
+		}
+	}
+
+	single := common.Request{"headers": http.Header{"Authorization": []string{"Bearer placeholder"}}}
+	if _, err := lim.Add(single); err != nil {
+		t.Fatalf("first single-value request: %v", err)
+	}
+	variant := common.Request{"headers": http.Header{"Authorization": []string{"BEARER  placeholder"}}}
+	if _, err := lim.Add(variant); err != leakybucket.ErrorFull {
+		t.Fatalf("scheme case and spacing variant should share the full bucket, got %v", err)
+	}
+}
+
+// Adding a header value outside a header exclude keeps the request in the limit
+func TestLimitExcludeRepeatedHeader(t *testing.T) {
+	lim, err := New("test-limit", config.Limit{
+		Interval: 100,
+		Max:      1,
+		Keys:     map[string]interface{}{"ip": ""},
+		Matches: map[string]interface{}{
+			"paths": map[string]interface{}{"match_any": []string{"/resources/.*"}},
+		},
+		Excludes: map[string]interface{}{
+			"headers": map[string]interface{}{"match_any": []map[string]string{{"name": "Authorization", "match": "^Basic "}}},
+		},
+	}, memory.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request := common.Request{
+		"path":    "/resources/123",
+		"headers": http.Header{"Authorization": []string{"Basic placeholder"}},
+	}
+	if lim.Match(request) {
+		t.Error("request whose only Authorization value is excluded should not match")
+	}
+	request["headers"] = http.Header{"Authorization": []string{"Bearer placeholder", "Basic placeholder"}}
+	if !lim.Match(request) {
+		t.Error("request with an Authorization value outside the exclude should match")
 	}
 }
 

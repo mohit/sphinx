@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/Clever/leakybucket"
 	"github.com/Clever/sphinx/common"
+	"github.com/Clever/sphinx/limitkeys"
 	"github.com/Clever/sphinx/ratelimiter"
 	"github.com/pborman/uuid"
 )
@@ -39,6 +41,13 @@ func (hrl httpRateLimiter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		addRateLimitHeaders(w, matches)
 		common.Log.InfoD("ratelimited", common.ConcatWithRequest(common.M{"guid": guid}, request))
 		w.WriteHeader(StatusTooManyRequests)
+		return
+	}
+	var invalidKey limitkeys.InvalidKeyError
+	if errors.As(err, &invalidKey) {
+		common.Log.InfoD("invalid-limit-key",
+			common.ConcatWithRequest(common.M{"guid": guid, "err": err.Error()}, request))
+		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	if err != nil {
