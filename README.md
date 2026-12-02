@@ -186,7 +186,12 @@ _max_: Maximum number of requests that will be allowed for a `bucket` in one `in
 _keys_: This section defines the dynamic bucket name generated for each request. Currently supported matchers include `headers` and `ip`.
 All keys defined are concatenated to create the full bucket name.
 
-  _headers_: Use concatenated header values from requests in the `bucket` name.
+  _headers_: Use the values of the named request headers in the `bucket` name.
+  Each value is trimmed of white space. For `Authorization` and `Proxy-Authorization` the auth scheme is
+  case-insensitive and separated from the credentials by any run of white space, so `Bearer abc`, `bearer abc`
+  and `BEARER  abc` share a bucket.
+  A request that repeats a header used as a key, or whose `Basic` or `Bearer` credentials contain more than one
+  token, is refused with `400 Bad Request` and is not proxied, even with `allow-on-error`.
 ```yaml
 headers:
   encrypt: "SALT_TO_ENCRYPT_VALUE"  # optional
@@ -195,7 +200,7 @@ headers:
     - HEADER_NAME_2
 ```
 
-  _ip_: Use the incoming `IP Address` from the incoming request in the bucket name.
+  _ip_: Use the incoming `IP Address` from the incoming request in the bucket name. The source port is not part of the key.
 
 _matches_: This section defines which requests this limit should be applied to. The request `MUST` match _all_ of the matchers defined in this
 block. Currently supported matchers are `headers` and `paths`.
@@ -208,6 +213,9 @@ headers:
       match: "REGEX_FOR_MATCHING_HEADER_VALUE"
     - name: "OTHER_HEADER_NAME"  # no match key means just check for existence
 ```
+  For `Authorization` and `Proxy-Authorization` the regex also matches when the auth scheme differs only in case or
+  in the white space after it. In `matches` a header matches when any of its values does; in `excludes` only when
+  all of its values do.
 
   _paths_: This matcher also supports the `match_any` key.
 ```yaml
