@@ -3,6 +3,7 @@ package ratelimiter
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/Clever/leakybucket"
@@ -37,13 +38,28 @@ func newStatus(name string, bucket leakybucket.BucketState) Status {
 	return status
 }
 
+// lockedStorage serializes Create on a store that is not safe for concurrent
+// use. The lookup and the insert in the wrapped Create must run under the same
+// lock so that a bucket name is only ever created once.
+type lockedStorage struct {
+	mu      sync.Mutex
+	storage leakybucket.Storage
+}
+
+func (s *lockedStorage) Create(name string, capacity uint, rate time.Duration) (leakybucket.Bucket, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.storage.Create(name, capacity, rate)
+}
+
 func resolveBucketStore(config map[string]string) (leakybucket.Storage, error) {
 
 	switch config["type"] {
 	default:
 		return nil, errors.New("must specify one of 'redis', 'dynamodb', or 'memory' storage")
 	case "memory":
-		return leakybucketMemory.New(), nil
+		// The leakybucket memory store keeps its buckets in an unsynchronized map.
+		return &lockedStorage{storage: leakybucketMemory.New()}, nil
 	case "redis":
 		return leakybucketRedis.New("tcp", fmt.Sprintf("%s:%s",
 			config["host"], config["port"]))
