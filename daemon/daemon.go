@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"log"
 	"net"
@@ -110,6 +111,7 @@ func (d *daemon) LoadConfig(newConfig config.Config) error {
 		MaxIdleConns:          100,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
+		TLSClientConfig:       upstreamTLSConfig(),
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 
@@ -150,6 +152,26 @@ func (d *daemon) LoadConfig(newConfig config.Config) error {
 		}
 	})
 	return nil
+}
+
+// upstreamTLSConfig returns the TLS policy for connections to the proxied
+// upstream. TLS 1.0, TLS 1.1, and RSA key-transport suites are refused because
+// they lack forward secrecy or are deprecated. CipherSuites only affects
+// TLS 1.2; TLS 1.3 suites are always forward secret. CurvePreferences is left
+// unset so the runtime's defaults apply, which include the hybrid
+// post-quantum X25519MLKEM768 key exchange on Go 1.24 and newer.
+func upstreamTLSConfig() *tls.Config {
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		CipherSuites: []uint16{
+			tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+			tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+			tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+			tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+			tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,
+			tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305,
+		},
+	}
 }
 
 // New takes in config.Configuration and creates a sphinx listener
