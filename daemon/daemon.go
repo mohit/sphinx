@@ -132,7 +132,7 @@ func (d *daemon) LoadConfig(newConfig config.Config) error {
 	var pathRegex = regexp.MustCompile(`(/.*)(/[0-9a-f]{24})(.*)`)
 
 	middleware.EnableRollups(context.Background(), logger.New("sphinx"), 20*time.Second)
-	d.handler = middleware.New(handler, "sphinx", func(req *http.Request) map[string]interface{} {
+	accessLog := middleware.New(restoreQuery(handler), "sphinx", func(req *http.Request) map[string]interface{} {
 		path := req.URL.Path
 		// matches will be empty if the path has no 24-character hex ID
 		// otherwise it will have one element, namely an array with
@@ -149,7 +149,42 @@ func (d *daemon) LoadConfig(newConfig config.Config) error {
 			"op":   path, // add op key since log rollups are keyed on method, status, and op
 		}
 	})
+	d.handler = hideQuery(accessLog)
 	return nil
+}
+
+type rawQueryKey struct{}
+
+// hideQuery passes next a request whose URL has no query string, keeping the
+// original query in the request context for restoreQuery. The kayvee access-log
+// middleware writes req.URL.RawQuery verbatim and lets no handler override it,
+// and query strings commonly carry client credentials.
+func hideQuery(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		u := *req.URL
+		ctx := context.WithValue(req.Context(), rawQueryKey{}, u.RawQuery)
+		u.RawQuery = ""
+		hidden := req.WithContext(ctx)
+		hidden.URL = &u
+		next.ServeHTTP(rw, hidden)
+	})
+}
+
+// restoreQuery puts back the query string removed by hideQuery on a copy of the
+// URL, leaving the URL seen by the access-log middleware without it.
+func restoreQuery(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		rawQuery, ok := req.Context().Value(rawQueryKey{}).(string)
+		if !ok {
+			next.ServeHTTP(rw, req)
+			return
+		}
+		u := *req.URL
+		u.RawQuery = rawQuery
+		restored := req.WithContext(req.Context())
+		restored.URL = &u
+		next.ServeHTTP(rw, restored)
+	})
 }
 
 // New takes in config.Configuration and creates a sphinx listener
