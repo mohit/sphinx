@@ -209,6 +209,10 @@ headers:
     - name: "OTHER_HEADER_NAME"  # no match key means just check for existence
 ```
 
+  For `Authorization` and `Proxy-Authorization`, the authentication scheme is case-insensitive (RFC 9110), so Sphinx
+  treats `Bearer`, `bearer` and `BEARER` alike, both when matching and when building `headers` bucket keys. Prefer an
+  anchored, case-insensitive pattern such as `'(?i)^bearer\s'`.
+
   _paths_: This matcher also supports the `match_any` key.
 ```yaml
 paths:

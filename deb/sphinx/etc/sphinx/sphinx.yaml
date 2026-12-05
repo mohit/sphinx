@@ -34,7 +34,7 @@ limits:
       headers:
         match_any:
           - name: "Authorization"
-            match: "Bearer.*"
+            match: '(?i)^bearer\s'
           - name: "X-Forwarded-For"
       paths:
         match_any:
