@@ -119,6 +119,9 @@ func ValidateConfig(config Config) error {
 		if _, ok := config.Storage["port"]; !ok {
 			return fmt.Errorf("storage port must be set for Redis")
 		}
+		if config.Storage["password"] == "" {
+			return fmt.Errorf("storage password must be set for Redis")
+		}
 	case "memory":
 		// nothing to do here
 	}

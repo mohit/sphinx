@@ -11,6 +11,12 @@ case "$1" in
     ;;
 esac
 
+# The config holds the Redis storage credential; sphinxd runs as root under upstart.
+if [ -f /etc/sphinx/sphinx.yaml ]; then
+    chown root:root /etc/sphinx/sphinx.yaml
+    chmod 0600 /etc/sphinx/sphinx.yaml
+fi
+
 echo "Bringing up the Sphinx..."
 if [ -f /etc/init/sphinx.conf ]; then
     if pidof /usr/local/bin/sphinxd >/dev/null; then
