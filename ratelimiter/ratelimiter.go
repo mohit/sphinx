@@ -8,7 +8,6 @@ import (
 	"github.com/Clever/leakybucket"
 	leakybucketDynamoDB "github.com/Clever/leakybucket/dynamodb"
 	leakybucketMemory "github.com/Clever/leakybucket/memory"
-	leakybucketRedis "github.com/Clever/leakybucket/redis"
 	"github.com/Clever/sphinx/common"
 	"github.com/Clever/sphinx/config"
 	"github.com/Clever/sphinx/limit"
@@ -45,8 +44,8 @@ func resolveBucketStore(config map[string]string) (leakybucket.Storage, error) {
 	case "memory":
 		return leakybucketMemory.New(), nil
 	case "redis":
-		return leakybucketRedis.New("tcp", fmt.Sprintf("%s:%s",
-			config["host"], config["port"]))
+		return newRedisStorage(fmt.Sprintf("%s:%s", config["host"], config["port"]),
+			config["username"], config["password"])
 	case "dynamodb":
 		return leakybucketDynamoDB.New(
 			config["table"],
