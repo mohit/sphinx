@@ -31,8 +31,17 @@ func (hlk headerLimitKey) Key(request common.Request) (string, error) {
 			fmt.Sprintf("Header %s not found in request", hlk.name)}
 	}
 
+	values := headers[hlk.name]
+	if common.IsAuthorizationHeader(hlk.name) {
+		canonical := make([]string, len(values))
+		for i, value := range values {
+			canonical[i] = common.CanonicalAuthorization(value)
+		}
+		values = canonical
+	}
+
 	return fmt.Sprintf("%s:%s", hlk.name,
-		common.Hash(strings.Join(headers[hlk.name], ";"), hlk.salt)), nil
+		common.Hash(strings.Join(values, ";"), hlk.salt)), nil
 }
 
 type headerConfig struct {
