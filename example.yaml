@@ -34,7 +34,7 @@ limits:
       headers:
         match_any:
           - name: "Authorization"
-            match: "Bearer.*"
+            match: '(?i)^bearer\s'
           - name: "X-Forwarded-For"
       paths:
         match_any:
@@ -61,7 +61,7 @@ limits:
       headers:
         match_any:
           - name: "Authorization"
-            match: "Basic.*"
+            match: '(?i)^basic\s'
     excludes:
        # excludes are evaluated before matches and requests that
        # match excludes are ignored
@@ -83,7 +83,7 @@ limits:
       headers:
         match_any:
           - name: "Authorization"
-            match: "Basic.*"
+            match: '(?i)^basic\s'
 
   bearer-simple:
     interval: 15
@@ -96,7 +96,7 @@ limits:
       headers:
         match_any:
           - name: "Authorization"
-            match: bearer
+            match: '(?i)^bearer\s'
     excludes:
       paths:
         match_any:
