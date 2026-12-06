@@ -3,15 +3,16 @@ package ratelimiter
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/Clever/leakybucket"
 	leakybucketDynamoDB "github.com/Clever/leakybucket/dynamodb"
-	leakybucketMemory "github.com/Clever/leakybucket/memory"
 	leakybucketRedis "github.com/Clever/leakybucket/redis"
 	"github.com/Clever/sphinx/common"
 	"github.com/Clever/sphinx/config"
 	"github.com/Clever/sphinx/limit"
+	"github.com/Clever/sphinx/memorystore"
 
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/aws/session"
@@ -43,7 +44,15 @@ func resolveBucketStore(config map[string]string) (leakybucket.Storage, error) {
 	default:
 		return nil, errors.New("must specify one of 'redis', 'dynamodb', or 'memory' storage")
 	case "memory":
-		return leakybucketMemory.New(), nil
+		maxBuckets := memorystore.DefaultMaxBuckets
+		if v, ok := config["max-buckets"]; ok {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return nil, fmt.Errorf("invalid memory storage max-buckets %q: %s", v, err)
+			}
+			maxBuckets = n
+		}
+		return memorystore.New(maxBuckets)
 	case "redis":
 		return leakybucketRedis.New("tcp", fmt.Sprintf("%s:%s",
 			config["host"], config["port"]))

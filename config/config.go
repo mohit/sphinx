@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v1"
@@ -120,7 +121,11 @@ func ValidateConfig(config Config) error {
 			return fmt.Errorf("storage port must be set for Redis")
 		}
 	case "memory":
-		// nothing to do here
+		if v, ok := config.Storage["max-buckets"]; ok {
+			if n, err := strconv.Atoi(v); err != nil || n < 1 {
+				return fmt.Errorf("storage max-buckets must be a positive integer for memory")
+			}
+		}
 	}
 
 	return nil

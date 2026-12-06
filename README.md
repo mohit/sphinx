@@ -110,6 +110,7 @@ storage:
   port: 6379        # redis port.     required for redis
   table: table      # table name.     required for dynamodb
   region: us-west-1 # table region.   required for dynamodb
+  max-buckets: 512  # memory only: max buckets retained before least recently used are evicted. default: 10000
 
 limits:
   test-limit:
