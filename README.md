@@ -226,7 +226,7 @@ paths:
 
 ## Tests
 
-_Sphinx_ is built and tested against Go 1.15.
+_Sphinx_ is built and tested against Go 1.25.
 Ensure this is the version of Go you're running with `go version`.
 
 Now you can run our test and linting suites via Make:
