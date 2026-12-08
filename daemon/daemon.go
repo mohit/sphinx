@@ -28,6 +28,44 @@ type Daemon interface {
 	LoadConfig(config config.Config) error
 }
 
+const (
+	// upstreamTimeout bounds a whole proxied call, including waiting for a
+	// free upstream connection and streaming the response body. Rate limit
+	// buckets expire on a timer, so without this a stalled upstream lets
+	// in-flight calls accumulate past the configured limits.
+	upstreamTimeout = 30 * time.Second
+	// maxUpstreamConnsPerHost caps concurrent connections to the upstream.
+	// Calls beyond the cap wait for a connection until upstreamTimeout.
+	maxUpstreamConnsPerHost = 64
+	// clientTimeout bounds reading a client's request and writing the
+	// response. It exceeds upstreamTimeout so the proxy can still answer
+	// with an error once the upstream call is canceled.
+	clientTimeout     = upstreamTimeout + 5*time.Second
+	readHeaderTimeout = 10 * time.Second
+	idleTimeout       = 90 * time.Second
+)
+
+func newServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       clientTimeout,
+		WriteTimeout:      clientTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+}
+
+// withDeadline cancels the request passed to next once timeout elapses, which
+// aborts the outbound dial, header wait, or body copy in progress.
+func withDeadline(next http.Handler, timeout time.Duration) http.Handler {
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		ctx, cancel := context.WithTimeout(req.Context(), timeout)
+		defer cancel()
+		next.ServeHTTP(rw, req.WithContext(ctx))
+	})
+}
+
 type daemon struct {
 	handler     http.Handler
 	proxy       config.Proxy
@@ -43,7 +81,7 @@ func setUpHealthCheckService(port string, endpoint string) {
 		rw.WriteHeader(http.StatusOK)
 		common.Log.Counter("Health-Check")
 	})
-	go http.ListenAndServe(":"+port, mux)
+	go newServer(":"+port, mux).ListenAndServe()
 	log.Printf("Health-check listening on:%s%s", port, endpoint)
 }
 
@@ -53,7 +91,13 @@ func (d *daemon) Start() {
 	if d.healthCheck.Enabled {
 		setUpHealthCheckService(d.healthCheck.Port, d.healthCheck.Endpoint)
 	}
-	if err := graceful.RunWithErr(d.proxy.Listen, 30*time.Second, d); err != nil {
+	srv := &graceful.Server{
+		Timeout:      30 * time.Second,
+		TCPKeepAlive: 3 * time.Minute,
+		Server:       newServer(d.proxy.Listen, d),
+		Logger:       graceful.DefaultLogger(),
+	}
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 	return
@@ -102,16 +146,19 @@ func (d *daemon) LoadConfig(newConfig config.Config) error {
 	// See https://groups.google.com/d/msg/golang-nuts/oiBBZfUb2hM/9S_JB6g2EAAJ
 	proxy.Transport = &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
-		Dial: (&net.Dialer{
+		DialContext: (&net.Dialer{
 			Timeout:   30 * time.Second,
 			KeepAlive: 30 * time.Second,
 			DualStack: true,
-		}).Dial,
+		}).DialContext,
 		MaxIdleConns:          100,
+		MaxConnsPerHost:       maxUpstreamConnsPerHost,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: upstreamTimeout,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
+	upstream := withDeadline(proxy, upstreamTimeout)
 
 	rateLimiter, err := ratelimiter.New(newConfig)
 	if err != nil {
@@ -122,9 +169,9 @@ func (d *daemon) LoadConfig(newConfig config.Config) error {
 	var handler http.Handler
 	switch d.proxy.Handler {
 	case "http":
-		handler = handlers.NewHTTPLimiter(rateLimiter, proxy, d.proxy.AllowOnError)
+		handler = handlers.NewHTTPLimiter(rateLimiter, upstream, d.proxy.AllowOnError)
 	case "httplogger":
-		handler = handlers.NewHTTPLogger(rateLimiter, proxy)
+		handler = handlers.NewHTTPLogger(rateLimiter, upstream)
 	default:
 		return fmt.Errorf("unrecognized handler %s", d.proxy.Handler)
 	}
