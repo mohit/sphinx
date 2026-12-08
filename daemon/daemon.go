@@ -77,14 +77,15 @@ func (d *daemon) LoadConfig(newConfig config.Config) error {
 	d.healthCheck = newConfig.HealthCheck
 	target, _ := url.Parse(d.proxy.Host) // already tested for invalid Host
 
-	// This is same as httputil.NewSingleHostReverseProxy with a change of adding "req.Host = targetURL.Host" https://github.com/golang/go/issues/28168
-	// In future version of go we can use ReverseProxy.Rewrite instead https://github.com/golang/go/commit/a55793835f16d0242be18aff4ec0bd13494175bd
+	// The upstream host is only used to open the connection. req.Host keeps the
+	// host the client used so the upstream never builds URLs that disclose its
+	// own name, which would let clients call it directly and skip the limiter.
 	targetQuery := target.RawQuery
 	director := func(req *http.Request) {
 		req.URL.Scheme = target.Scheme
 		req.URL.Host = target.Host
 		req.URL.Path, req.URL.RawPath = joinURLPath(target, req.URL)
-		req.Host = target.Host
+		req.Header.Set("X-Forwarded-Host", req.Host)
 		if targetQuery == "" || req.URL.RawQuery == "" {
 			req.URL.RawQuery = targetQuery + req.URL.RawQuery
 		} else {
@@ -96,7 +97,10 @@ func (d *daemon) LoadConfig(newConfig config.Config) error {
 		}
 	}
 
-	proxy := &httputil.ReverseProxy{Director: director}
+	proxy := &httputil.ReverseProxy{
+		Director:       director,
+		ModifyResponse: rewriteUpstreamURLs(target.Hostname()),
+	}
 
 	// An attempt to fix cancelled DNS requests resulting in 502 errors
 	// See https://groups.google.com/d/msg/golang-nuts/oiBBZfUb2hM/9S_JB6g2EAAJ
@@ -119,12 +123,13 @@ func (d *daemon) LoadConfig(newConfig config.Config) error {
 	}
 
 	// Set the proxy and handler daemon fields
+	upstream := withClientOrigin(proxy)
 	var handler http.Handler
 	switch d.proxy.Handler {
 	case "http":
-		handler = handlers.NewHTTPLimiter(rateLimiter, proxy, d.proxy.AllowOnError)
+		handler = handlers.NewHTTPLimiter(rateLimiter, upstream, d.proxy.AllowOnError)
 	case "httplogger":
-		handler = handlers.NewHTTPLogger(rateLimiter, proxy)
+		handler = handlers.NewHTTPLogger(rateLimiter, upstream)
 	default:
 		return fmt.Errorf("unrecognized handler %s", d.proxy.Handler)
 	}
