@@ -37,7 +37,24 @@ const (
 	// maxUpstreamConnsPerHost caps concurrent connections to the upstream.
 	// Calls beyond the cap wait for a connection until upstreamTimeout.
 	maxUpstreamConnsPerHost = 64
+	// clientTimeout bounds reading a client's request and writing the
+	// response. It exceeds upstreamTimeout so the proxy can still answer
+	// with an error once the upstream call is canceled.
+	clientTimeout     = upstreamTimeout + 5*time.Second
+	readHeaderTimeout = 10 * time.Second
+	idleTimeout       = 90 * time.Second
 )
+
+func newServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       clientTimeout,
+		WriteTimeout:      clientTimeout,
+		IdleTimeout:       idleTimeout,
+	}
+}
 
 // withDeadline cancels the request passed to next once timeout elapses, which
 // aborts the outbound dial, header wait, or body copy in progress.
@@ -64,7 +81,7 @@ func setUpHealthCheckService(port string, endpoint string) {
 		rw.WriteHeader(http.StatusOK)
 		common.Log.Counter("Health-Check")
 	})
-	go http.ListenAndServe(":"+port, mux)
+	go newServer(":"+port, mux).ListenAndServe()
 	log.Printf("Health-check listening on:%s%s", port, endpoint)
 }
 
@@ -74,7 +91,13 @@ func (d *daemon) Start() {
 	if d.healthCheck.Enabled {
 		setUpHealthCheckService(d.healthCheck.Port, d.healthCheck.Endpoint)
 	}
-	if err := graceful.RunWithErr(d.proxy.Listen, 30*time.Second, d); err != nil {
+	srv := &graceful.Server{
+		Timeout:      30 * time.Second,
+		TCPKeepAlive: 3 * time.Minute,
+		Server:       newServer(d.proxy.Listen, d),
+		Logger:       graceful.DefaultLogger(),
+	}
+	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 	return
